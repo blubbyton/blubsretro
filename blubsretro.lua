@@ -238,6 +238,13 @@ end
 
 genv.antilag = genv.antilag
 genv.twnspd = genv.twnspd or 900
+genv.autowall = genv.autowall == nil and true or genv.autowall
+genv.prewall = genv.prewall == nil and true or genv.prewall
+genv.prewalldist = genv.prewalldist or 50
+genv.autoprecision = genv.autoprecision == nil and true or genv.autoprecision
+genv.autodarkflames = genv.autodarkflames == nil and true or genv.autodarkflames
+genv.autotrowel = genv.autotrowel == nil and true or genv.autotrowel
+genv.betterfarmblooms = genv.betterfarmblooms == nil and true or genv.betterfarmblooms
 genv.keybind = genv.keybind or "B"
 
 local u40 = true
@@ -1686,7 +1693,7 @@ local function v291(p10)
 
 		for _, child in ipairs(Bar:GetChildren()) do
 			if child:IsA("TextLabel") and child.Name == "NumberLabel" then
-				if child.Text:match("🌺") then
+				if child.Text:match("ðŸŒº") then
 					local match = child.Text:match("([%d,]+)")
 
 					if match then
