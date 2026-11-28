@@ -577,12 +577,12 @@ local function v80()
 	return false
 end
 
-local v106 = "ToopRetro/" .. LocalPlayer.Name .. ".json"
+local v106 = "blubsretro/" .. LocalPlayer.Name .. ".json"
 local HttpService = game:GetService("HttpService")
 
 local function v108()
-	if not isfolder("ToopRetro") then
-		makefolder("ToopRetro")
+	if not isfolder("blubsretro") then
+		makefolder("blubsretro")
 	end
 
 	writefile(v106, HttpService:JSONEncode({
@@ -2404,10 +2404,10 @@ lib:AddTheme({
 })
 
 local v405 = lib:CreateWindow({
-	Title = "ToopRetro",
+	Title = "blubsretro",
 	Icon = "sword",
 	Author = "Dev: .toop",
-	Folder = "ToopRetro",
+	Folder = "blubsretro",
 	Size = UDim2.fromOffset(580, 400),
 	Transparent = true,
 	Theme = "RetroViolet",
@@ -2717,7 +2717,7 @@ v405:Tab({
 	Title = "Credits",
 	Icon = "heart"
 }):Paragraph({
-	Title = "ToopRetro",
+	Title = "blubsretro",
 	Desc = "Dev: .toop",
 	Buttons = {
 		{
@@ -2750,7 +2750,7 @@ v407:Select()
 shared.retroui = lib.ScreenGui
 shared.retronotif = lib.NotificationGui
 lib:Notify({
-	Title = "ToopRetro loaded",
+	Title = "blubsretro loaded",
 	Content = "discord.gg/BcnxDQa32N",
 	Icon = "sword",
 	Duration = 4
