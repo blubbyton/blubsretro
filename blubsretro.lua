@@ -2770,3 +2770,23 @@ if lib.ScreenGui then
 		shared.retronotif = nil
 	end)
 end
+
+-- Auto Walling (best-effort: equips trowel and activates)
+task.spawn(function()
+	while true do
+		task.wait(2)
+		if not genv.autowall then continue end
+		local Character = LocalPlayer.Character
+		if not Character then continue end
+		local Backpack = LocalPlayer:FindFirstChild("Backpack")
+		local Trowel = Backpack and Backpack:FindFirstChild("ClassicTrowel")
+		if Trowel then
+			local Humanoid = Character:FindFirstChildOfClass("Humanoid")
+			if Humanoid then
+				Humanoid:EquipTool(Trowel)
+				task.wait(0.2)
+				Trowel:Activate()
+			end
+		end
+	end
+end)
