@@ -23,11 +23,12 @@ end
 local CFG = {
 	Enabled = true,
 	FireInterval = 0.01,
-	ScanInterval = 0.25,
+	ScanInterval = 0.05,
 	Burst = 4,
 	ClockSpeed = 60,
 	BypassClock = true,
 	BypassRemote = true,
+	BypassReloadWait = true,
 	Keybind = "B",
 	Tools = {
 		ClassicTrowel = "Trowel",
@@ -42,9 +43,13 @@ local CFG = {
 		"timer", "delay", "lasttick", "lasttime", "lastactivate", "throttle",
 		"reload", "reloading", "reloadtime", "nextreload", "lastreload",
 	},
-	ReloadWords = {
-		"reload", "reloading", "loaded", "ready", "canfire", "canshoot",
-		"canattack", "canuse", "full",
+	BlockedWords = {
+		"reloading", "isreloading", "reload", "oncooldown", "cooling",
+		"cooldownactive", "busy", "locked", "disabled",
+	},
+	ReadyWords = {
+		"reloaded", "reloadcomplete", "reloadfinished", "loaded", "ready",
+		"canfire", "canshoot", "canattack", "canuse", "canreload", "full",
 	},
 }
 
@@ -132,7 +137,9 @@ function scrubTable(tbl, visited, depth)
 	for key, value in pairs(tbl) do
 		if isCooldownName(key) and type(value) == "number" then
 			tbl[key] = 0
-		elseif isReloadName(key) and type(value) == "boolean" then
+		elseif isBlockedStateName(key) and type(value) == "boolean" then
+			tbl[key] = false
+		elseif isReadyStateName(key) and type(value) == "boolean" then
 			tbl[key] = true
 		end
 
@@ -144,19 +151,31 @@ function scrubTable(tbl, visited, depth)
 	end
 end
 
-local function isReloadName(name)
+local function matchesAny(name, words)
 	if type(name) ~= "string" then
 		return false
 	end
 
 	local lower = string.lower(name)
-	for _, word in ipairs(CFG.ReloadWords) do
+	for _, word in ipairs(words) do
 		if string.find(lower, word, 1, true) then
 			return true
 		end
 	end
 
 	return false
+end
+
+local function isReadyStateName(name)
+	return matchesAny(name, CFG.ReadyWords)
+end
+
+local function isBlockedStateName(name)
+	if isReadyStateName(name) then
+		return false
+	end
+
+	return matchesAny(name, CFG.BlockedWords)
 end
 
 local function zeroCooldownProps(inst)
@@ -169,7 +188,9 @@ local function zeroCooldownProps(inst)
 			local value = inst:GetAttribute(attribute)
 			if isCooldownName(attribute) and type(value) == "number" then
 				inst:SetAttribute(attribute, 0)
-			elseif isReloadName(attribute) and type(value) == "boolean" then
+			elseif isBlockedStateName(attribute) and type(value) == "boolean" then
+				inst:SetAttribute(attribute, false)
+			elseif isReadyStateName(attribute) and type(value) == "boolean" then
 				inst:SetAttribute(attribute, true)
 			end
 		end
@@ -177,10 +198,12 @@ local function zeroCooldownProps(inst)
 
 	pcall(function()
 		for _, child in ipairs(inst:GetChildren()) do
-			if child:IsA("ValueBase") and isCooldownName(child.Name) then
-				if typeof(child.Value) == "number" then
+			if child:IsA("ValueBase") then
+				if isCooldownName(child.Name) and typeof(child.Value) == "number" then
 					child.Value = 0
-				elseif typeof(child.Value) == "boolean" and isReloadName(child.Name) then
+				elseif isBlockedStateName(child.Name) and typeof(child.Value) == "boolean" then
+					child.Value = false
+				elseif isReadyStateName(child.Name) and typeof(child.Value) == "boolean" then
 					child.Value = true
 				end
 			end
@@ -252,6 +275,69 @@ task.spawn(function()
 	end
 end)
 
+-- Clamp task.wait / wait duration inside Classic tool scripts so reload
+-- timers that sleep for real seconds finish on the next frame instead.
+if CFG.BypassReloadWait and type(hookfunction) == "function" then
+	local toolTokens = {
+		"classic", "trowel", "rocketlauncher", "sword", "firebrand", "illumina", "tool",
+	}
+
+	local function fromToolScript()
+		if not debug or not debug.getinfo then
+			return false
+		end
+
+		local info = debug.getinfo(3, "S")
+		local source = info and info.source
+		if type(source) ~= "string" then
+			return false
+		end
+
+		local lower = string.lower(source)
+		for _, token in ipairs(toolTokens) do
+			if string.find(lower, token, 1, true) then
+				return true
+			end
+		end
+
+		return false
+	end
+
+	pcall(function()
+		local originalTaskWait = task.wait
+		local hookedTaskWait = hookfunction(originalTaskWait, function(duration)
+			if not stopped and CFG.Enabled and fromToolScript() then
+				local clamped = type(duration) == "number" and math.min(duration, 0.01) or 0.01
+				return originalTaskWait(clamped)
+			end
+
+			return originalTaskWait(duration)
+		end)
+
+		restored[#restored + 1] = function()
+			hookfunction(hookedTaskWait, originalTaskWait)
+		end
+	end)
+
+	if type(wait) == "function" then
+		pcall(function()
+			local originalWait = wait
+			local hookedWait = hookfunction(wait, function(duration)
+				if not stopped and CFG.Enabled and fromToolScript() then
+					local clamped = type(duration) == "number" and math.min(duration, 0.01) or 0.01
+					return originalWait(clamped)
+				end
+
+				return originalWait(duration)
+			end)
+
+			restored[#restored + 1] = function()
+				hookfunction(hookedWait, originalWait)
+			end
+		end)
+	end
+end
+
 local Utils = ReplicatedStorage:FindFirstChild("Utils")
 local ClassicUtils = Utils and Utils:FindFirstChild("LocalClassicMinigameUtils")
 local module = nil
@@ -264,7 +350,8 @@ if ClassicUtils then
 
 		if type(hookfunction) == "function" then
 			for key, value in pairs(module) do
-				if type(value) == "function" and (isCooldownName(key) or isReloadName(key)) then
+				if type(value) == "function" and (isCooldownName(key) or isBlockedStateName(key) or isReadyStateName(key)) then
+					local forceBool = isBlockedStateName(key) and false or true
 					local original = value
 					local hooked = hookfunction(original, function(...)
 						local args = { ... }
@@ -279,7 +366,7 @@ if ClassicUtils then
 						end
 
 						if type(ret) == "boolean" then
-							return true
+							return forceBool
 						end
 
 						return ret
@@ -420,9 +507,48 @@ if CFG.BypassRemote and hookmetamethod and getnamecallmethod then
 	end
 end
 
+local watchedTool = nil
+local watchedConnections = {}
+
+local function watchTool(tool)
+	if watchedTool == tool then
+		return
+	end
+
+	for _, connection in ipairs(watchedConnections) do
+		pcall(function()
+			connection:Disconnect()
+		end)
+	end
+	table.clear(watchedConnections)
+	watchedTool = tool
+
+	if not tool then
+		return
+	end
+
+	watchedConnections[#watchedConnections + 1] = tool.AttributeChanged:Connect(function(name)
+		if isCooldownName(name) or isBlockedStateName(name) or isReadyStateName(name) then
+			zeroCooldownProps(tool)
+		end
+	end)
+
+	watchedConnections[#watchedConnections + 1] = tool.ChildAdded:Connect(function(child)
+		if child:IsA("ValueBase") then
+			zeroCooldownProps(tool)
+
+			watchedConnections[#watchedConnections + 1] = child:GetPropertyChangedSignal("Value"):Connect(function()
+				zeroCooldownProps(tool)
+			end)
+		end
+	end)
+end
+
 task.spawn(function()
 	while not stopped do
 		local visited = {}
+
+		watchTool(getEquippedTool())
 
 		local character = LocalPlayer.Character
 		if character then
@@ -470,6 +596,12 @@ shared.detectedretrocleanup = function()
 	pcall(function()
 		inputConnection:Disconnect()
 	end)
+	for _, connection in ipairs(watchedConnections) do
+		pcall(function()
+			connection:Disconnect()
+		end)
+	end
+	table.clear(watchedConnections)
 	for i = #restored, 1, -1 do
 		pcall(restored[i])
 	end
