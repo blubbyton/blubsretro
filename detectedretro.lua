@@ -40,6 +40,11 @@ local CFG = {
 		"cooldown", "cd", "debounce", "lastuse", "lastattack", "lastswing",
 		"lastfire", "lastplace", "readyat", "nextuse", "nextfire", "nextattack",
 		"timer", "delay", "lasttick", "lasttime", "lastactivate", "throttle",
+		"reload", "reloading", "reloadtime", "nextreload", "lastreload",
+	},
+	ReloadWords = {
+		"reload", "reloading", "loaded", "ready", "canfire", "canshoot",
+		"canattack", "canuse", "full",
 	},
 }
 
@@ -127,6 +132,8 @@ function scrubTable(tbl, visited, depth)
 	for key, value in pairs(tbl) do
 		if isCooldownName(key) and type(value) == "number" then
 			tbl[key] = 0
+		elseif isReloadName(key) and type(value) == "boolean" then
+			tbl[key] = true
 		end
 
 		if type(value) == "function" then
@@ -137,6 +144,21 @@ function scrubTable(tbl, visited, depth)
 	end
 end
 
+local function isReloadName(name)
+	if type(name) ~= "string" then
+		return false
+	end
+
+	local lower = string.lower(name)
+	for _, word in ipairs(CFG.ReloadWords) do
+		if string.find(lower, word, 1, true) then
+			return true
+		end
+	end
+
+	return false
+end
+
 local function zeroCooldownProps(inst)
 	if not inst then
 		return
@@ -144,8 +166,11 @@ local function zeroCooldownProps(inst)
 
 	pcall(function()
 		for _, attribute in ipairs(inst:GetAttributes()) do
-			if isCooldownName(attribute) and type(inst:GetAttribute(attribute)) == "number" then
+			local value = inst:GetAttribute(attribute)
+			if isCooldownName(attribute) and type(value) == "number" then
 				inst:SetAttribute(attribute, 0)
+			elseif isReloadName(attribute) and type(value) == "boolean" then
+				inst:SetAttribute(attribute, true)
 			end
 		end
 	end)
@@ -155,6 +180,8 @@ local function zeroCooldownProps(inst)
 			if child:IsA("ValueBase") and isCooldownName(child.Name) then
 				if typeof(child.Value) == "number" then
 					child.Value = 0
+				elseif typeof(child.Value) == "boolean" and isReloadName(child.Name) then
+					child.Value = true
 				end
 			end
 		end
@@ -237,7 +264,7 @@ if ClassicUtils then
 
 		if type(hookfunction) == "function" then
 			for key, value in pairs(module) do
-				if type(value) == "function" and isCooldownName(key) then
+				if type(value) == "function" and (isCooldownName(key) or isReloadName(key)) then
 					local original = value
 					local hooked = hookfunction(original, function(...)
 						local args = { ... }
@@ -279,6 +306,7 @@ if Events then
 			string.find(lower, "sword", 1, true) or
 			string.find(lower, "attack", 1, true) or
 			string.find(lower, "trowel", 1, true) or
+			string.find(lower, "reload", 1, true) or
 			string.find(lower, "active", 1, true)
 		) then
 			attackRemotes[#attackRemotes + 1] = child
